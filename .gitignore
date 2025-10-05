@@ -87,3 +87,6 @@ site/
 
 # Logs
 *.log
+
+# Local settings
+.claude/settings.local.json

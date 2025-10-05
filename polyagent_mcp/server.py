@@ -963,7 +963,7 @@ def _discover_agents(agents_dir: Path) -> list[AgentDefinition]:
 
 def _parse_agent_file(path: Path) -> AgentDefinition:
     text = path.read_text(encoding="utf-8")
-    metadata, body = _extract_front_matter(text)
+    metadata, body = _extract_front_matter(text, path)
     name = str(metadata.get("name") or path.stem)
     description = str(metadata.get("description") or f"Agent {name}")
     model_hint = metadata.get("model")
@@ -978,7 +978,28 @@ def _parse_agent_file(path: Path) -> AgentDefinition:
     )
 
 
-def _extract_front_matter(text: str) -> tuple[dict[str, Any], str]:
+def _extract_front_matter(text: str, path: Path | None = None) -> tuple[dict[str, Any], str]:
+    """Extract YAML front matter from agent markdown files.
+
+    Expects front matter in the format:
+    ---
+    key: value
+    ---
+
+    Uses a hybrid approach:
+    1. First tries standard YAML parsing (supports full YAML spec)
+    2. Falls back to simple key-value regex parsing for malformed YAML
+
+    This handles cases where Claude Code generates files with unquoted
+    multi-line values or other YAML syntax issues.
+
+    Args:
+        text: The full text content of the agent file
+        path: Optional path to the agent file (for better error messages)
+
+    Returns:
+        Tuple of (metadata dict, body text)
+    """
     if not text.startswith("---"):
         return {}, text
 
@@ -995,11 +1016,96 @@ def _extract_front_matter(text: str) -> tuple[dict[str, Any], str]:
         return {}, text
 
     metadata_text = "\n".join(metadata_lines)
-    metadata = yaml.safe_load(metadata_text) or {}
-    if not isinstance(metadata, dict):
-        metadata = {}
+    file_info = f" in {path}" if path else ""
+
+    # Try standard YAML parsing first
+    try:
+        metadata = yaml.safe_load(metadata_text) or {}
+        if not isinstance(metadata, dict):
+            logger.warning(
+                "Front matter is not a dictionary%s, ignoring it. Content: %s",
+                file_info,
+                metadata_text[:100],
+            )
+            metadata = {}
+    except yaml.YAMLError as exc:
+        # Fall back to simple regex parsing for malformed YAML
+        logger.info(
+            "YAML parsing failed%s, trying simple key-value extraction. Error: %s",
+            file_info,
+            str(exc),
+        )
+        metadata = _parse_simple_front_matter(metadata_text, path)
+
     body = "\n".join(lines[closing_index + 1 :])
     return metadata, body
+
+
+def _parse_simple_front_matter(text: str, path: Path | None = None) -> dict[str, Any]:
+    """Parse front matter using simple key-value regex extraction.
+
+    This is a fallback for when YAML parsing fails due to syntax issues.
+    It handles simple cases like:
+        key: value
+        key: value with spaces
+        key: >
+          multi-line value
+
+    Only extracts the first value for each key (ignores continuation lines
+    and complex YAML features). This is intentionally simple and robust.
+
+    Args:
+        text: The front matter text (between --- markers)
+        path: Optional path for logging
+
+    Returns:
+        Dictionary of extracted key-value pairs
+    """
+    import re
+
+    metadata: dict[str, Any] = {}
+    file_info = f" in {path}" if path else ""
+
+    # Match lines like "key: value" or "key:value"
+    # Captures key and everything after the colon as value
+    pattern = re.compile(r"^([a-zA-Z_][a-zA-Z0-9_-]*)\s*:\s*(.*)$")
+
+    for line in text.splitlines():
+        line = line.strip()
+        if not line or line.startswith("#"):
+            continue
+
+        match = pattern.match(line)
+        if match:
+            key, value = match.groups()
+            # Clean up common issues in values
+            value = value.strip()
+
+            # Skip YAML multi-line indicators (>, |) - we only get first line anyway
+            if value in (">", "|", ">-", "|-"):
+                # For multi-line values, we'd need to continue reading,
+                # but for simplicity just skip them (use filename defaults)
+                continue
+
+            # Remove surrounding quotes if present
+            if value.startswith('"') and value.endswith('"'):
+                value = value[1:-1]
+            elif value.startswith("'") and value.endswith("'"):
+                value = value[1:-1]
+
+            # Unescape common escape sequences
+            value = value.replace("\\n", "\n").replace("\\t", "\t").replace('\\"', '"')
+
+            # Only store first occurrence of each key
+            if key not in metadata:
+                metadata[key] = value
+
+    if metadata:
+        logger.info("Extracted %d fields using simple parser%s: %s", len(metadata), file_info, list(metadata.keys()))
+    else:
+        logger.warning("Simple parser found no fields%s", file_info)
+
+    return metadata
 
 
 def _load_bridge_config(config_path: Path | None) -> BridgeConfig:
