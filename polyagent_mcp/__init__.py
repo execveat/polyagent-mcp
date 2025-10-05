@@ -4,10 +4,10 @@ __all__ = ["mcp", "create_mcp_server"]
 
 
 def __getattr__(name: str):
-    """Lazy import to avoid creating mcp object at import time.
+    """Lazy import to defer mcp server creation until actually needed.
 
-    This allows the CLI entry point to import the module without triggering
-    agent discovery, which would fail if POLYAGENT_MCP_DIR is not set.
+    This is primarily used by fastmcp CLI (e.g., `fastmcp run polyagent_mcp:mcp`).
+    The console script entry point (cli.py) handles its own initialization.
     """
     if name == "mcp":
         from polyagent_mcp.server import mcp

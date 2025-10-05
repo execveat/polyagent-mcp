@@ -372,10 +372,22 @@ DEFAULT_RUNNERS: dict[str, dict[str, Any]] = {
 
 
 def _default_agents_dir() -> Path:
-    for candidate in (Path(".claude/agents"), Path("agents")):
-        if candidate.exists():
-            return candidate
-    raise RuntimeError("Unable to locate agents directory. Set POLYAGENT_MCP_DIR explicitly.")
+    """Find agents directory by walking up from CWD to filesystem root.
+
+    Searches for .claude/agents/ or agents/ in the current directory and all
+    parent directories, similar to how git finds .git/. This allows the tool
+    to work when invoked from project subdirectories.
+    """
+    current = Path.cwd()
+    for parent in [current, *current.parents]:
+        for candidate in (parent / ".claude/agents", parent / "agents"):
+            if candidate.exists() and candidate.is_dir():
+                return candidate
+    raise RuntimeError(
+        "Unable to locate agents directory. Searched for '.claude/agents' or 'agents' "
+        f"in {current} and all parent directories. Set POLYAGENT_MCP_DIR explicitly "
+        "or create one of these directories with agent definitions."
+    )
 
 
 class BridgeSettings(BaseSettings):
@@ -1106,7 +1118,24 @@ def _override_to_dict(override: AgentOverride | None) -> dict[str, Any] | None:
     return {"runner": override.runner, "model": override.model}
 
 
-mcp = create_mcp_server()
+# Module-level mcp instance - DO NOT create it here as it would execute on import!
+# The __init__.py lazy loader or cli.py will create it when needed.
+# This variable is set by __init__.py's __getattr__ for backward compatibility.
+_mcp_instance: FastMCP | None = None
+
+
+def __getattr__(name: str):
+    """Lazy module attribute access for mcp instance.
+
+    This allows importing create_mcp_server without triggering mcp creation,
+    while still providing `from polyagent_mcp.server import mcp` for fastmcp CLI.
+    """
+    if name == "mcp":
+        global _mcp_instance
+        if _mcp_instance is None:
+            _mcp_instance = create_mcp_server()
+        return _mcp_instance
+    raise AttributeError(f"module {__name__!r} has no attribute {name!r}")
 
 
 if __name__ == "__main__":

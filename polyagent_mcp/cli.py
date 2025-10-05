@@ -46,9 +46,15 @@ def main() -> None:
 
     args = parser.parse_args()
 
-    # Lazy import to avoid creating mcp at module import time
+    # Import and create server after argument parsing
     # This allows --help to work without needing agents directory
-    from polyagent_mcp.server import mcp
+    from polyagent_mcp.server import create_mcp_server
+
+    try:
+        mcp = create_mcp_server()
+    except RuntimeError as exc:
+        print(f"Error: {exc}", file=sys.stderr)
+        sys.exit(1)
 
     # Call mcp.run() directly with parsed parameters
     # No need to spawn subprocess or invoke fastmcp CLI
