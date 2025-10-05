@@ -15,13 +15,21 @@ When you run this MCP server within Codex or Gemini, it spawns agents via separa
 
 ## Installation
 
-### Using `uvx`
+### Quick Start with `uvx` (Recommended)
+
+Run directly from GitHub without cloning:
 
 ```bash
-uvx --from git+https://github.com/execveat/polyagent-mcp fastmcp run polyagent_mcp.py:mcp
+# Default stdio transport
+uvx --from git+https://github.com/execveat/polyagent-mcp polyagent-mcp
+
+# HTTP transport on custom port
+uvx --from git+https://github.com/execveat/polyagent-mcp polyagent-mcp --transport http --port 8000
 ```
 
-### Via local clone
+### Local Development
+
+Clone and install for development:
 
 ```bash
 git clone https://github.com/execveat/polyagent-mcp.git
@@ -29,29 +37,65 @@ cd polyagent-mcp
 uv sync
 ```
 
-Then use in your MCP client configuration (see below).
+Run locally with either:
+
+```bash
+# Using the console script
+uv run polyagent-mcp
+
+# Using fastmcp CLI (for development with auto-reload)
+uv run fastmcp dev polyagent_mcp.server:mcp
+```
 
 ## Configuration
 
 ### Codex
 
-Add to your Codex configuration with a **minimum 15-minute timeout** (many agent invocations take time):
+Add to your Codex configuration with a **minimum 15-minute timeout**:
+
+```toml
+[mcp_servers.agents]
+command = "uvx"
+args = ["--from", "git+https://github.com/execveat/polyagent-mcp", "polyagent-mcp"]
+tool_timeout_sec = 900
+```
+
+**For local development** (if you've cloned the repo):
 
 ```toml
 [mcp_servers.agents]
 command = "uv"
-args = ["--directory", "/path/to/polyagent-mcp", "run", "fastmcp", "run", "polyagent_mcp.py:mcp"]
+args = ["--directory", "/path/to/polyagent-mcp", "run", "polyagent-mcp"]
 tool_timeout_sec = 900
 ```
 
 **Important**:
 
-- Replace `/path/to/polyagent-mcp` with your actual clone path
 - Use `tool_timeout_sec = 900` or higher. Lower timeouts will cause agent invocations to fail prematurely
+- The `uvx` method automatically installs and updates from GitHub
+- For local development, replace `/path/to/polyagent-mcp` with your actual clone path
 
 ### Gemini CLI
 
-Add to your `settings.json` with appropriate timeout:
+Add to your `settings.json`:
+
+```json
+{
+  "mcpServers": {
+    "agents": {
+      "command": "uvx",
+      "args": [
+        "--from",
+        "git+https://github.com/execveat/polyagent-mcp",
+        "polyagent-mcp"
+      ],
+      "timeout": 900000
+    }
+  }
+}
+```
+
+**For local development**:
 
 ```json
 {
@@ -62,9 +106,7 @@ Add to your `settings.json` with appropriate timeout:
         "--directory",
         "/path/to/polyagent-mcp",
         "run",
-        "fastmcp",
-        "run",
-        "polyagent_mcp.py:mcp"
+        "polyagent-mcp"
       ],
       "timeout": 900000
     }
@@ -74,8 +116,8 @@ Add to your `settings.json` with appropriate timeout:
 
 **Important**:
 
-- Replace `/path/to/polyagent-mcp` with your actual clone path
 - Timeout is in milliseconds: `900000` = 15 minutes
+- For local development, replace `/path/to/polyagent-mcp` with your actual clone path
 
 ### Environment Variables
 
